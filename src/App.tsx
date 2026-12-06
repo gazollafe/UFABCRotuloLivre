@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { analisarReceita, type Resultado } from "./api";
 
 type Page = "home" | "recipes" | "recipe-detail" | "labels" | "label-detail" | "settings" | "wizard";
 type Ingredient = { id: number; name: string; quantity: string; unit: string };
@@ -69,6 +70,16 @@ function ExampleNutritionLabel() {
   );
 }
 
+const LINHAS_NUTRICIONAIS: [string, keyof Resultado["por_porcao"], string][] = [
+  ["Valor energético", "calorias", "kcal"],
+  ["Carboidratos", "carboidratos", "g"],
+  ["Proteínas", "proteinas", "g"],
+  ["Gorduras totais", "gorduras", "g"],
+  ["Fibra alimentar", "fibras", "g"],
+  ["Sódio", "sodio", "mg"],
+];
+const formatar = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
@@ -96,6 +107,8 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [generated, setGenerated] = useState(false);
+  const [resultado, setResultado] = useState<Resultado | null>(null);
+  const [loading, setLoading] = useState(false);
   const [stepValidationAttempted, setStepValidationAttempted] = useState(false);
   const [settingsValidationAttempted, setSettingsValidationAttempted] = useState(false);
   const [settings, setSettings] = useState<Settings>(() => {
@@ -166,24 +179,45 @@ export default function App() {
     notify("Configurações salvas com sucesso.");
   };
 
-  const continueStep = () => {
-    if (step === 1 && (!name.trim() || Number(yieldAmount) <= 0 || Number(portion) <= 0)) {
-      setStepValidationAttempted(true);
-      notify("Preencha os três campos para continuar.");
-      focusFirstInvalidField();
-      return;
+  const continueStep = async () => {
+  if (step === 1 && (!name.trim() || Number(yieldAmount) <= 0 || Number(portion) <= 0)) {
+    setStepValidationAttempted(true);
+    notify("Preencha os três campos para continuar.");
+    focusFirstInvalidField();
+    return;
+  }
+  if (step === 2 && validIngredients.length !== ingredients.length) {
+    setStepValidationAttempted(true);
+    notify("Preencha o nome e a quantidade de cada ingrediente.");
+    focusFirstInvalidField();
+    return;
+  }
+  setStepValidationAttempted(false);
+  if (step < 3) {
+    setStep(step + 1);
+  } else {
+    setLoading(true);
+    try {
+      const res = await analisarReceita({
+        nome: name,
+        rendimento_g: Number(yieldAmount),
+        porcao_g: Number(portion),
+        ingredientes: validIngredients.map((item) => ({
+          nome: item.name,
+          quantidade: Number(item.quantity),
+          unidade: item.unit,
+        })),
+      });
+      setResultado(res);
+      setGenerated(true);
+    } catch {
+      notify("Não foi possível calcular a tabela. Verifique se o servidor está rodando.");
+    } finally {
+      setLoading(false);
     }
-    if (step === 2 && validIngredients.length !== ingredients.length) {
-      setStepValidationAttempted(true);
-      notify("Preencha o nome e a quantidade de cada ingrediente.");
-      focusFirstInvalidField();
-      return;
-    }
-    setStepValidationAttempted(false);
-    if (step < 3) setStep(step + 1);
-    else setGenerated(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
 
   const navigate = (next: Page) => { setPage(next); setGenerated(false); };
   const largeText = textSize !== "normal";
@@ -570,11 +604,11 @@ export default function App() {
               </div>
             )}
 
-            <div className="wizard-actions"><button className="secondary" onClick={saveDraft}>Salvar rascunho</button><button className="primary" onClick={continueStep}>{step === 3 ? "Gerar tabela nutricional" : "Continuar"} <Icon name={step === 3 ? "check" : "arrow"} /></button></div>
+            <button className="primary" onClick={continueStep} disabled={loading}>{step === 3 ? (loading ? "Calculando..." : "Gerar tabela nutricional") : "Continuar"} <Icon name={step === 3 ? "check" : "arrow"} /></button>
           </section>
         )}
 
-        {page === "wizard" && generated && (
+        {page === "wizard" && generated && resultado && (
           <section className="result-page">
             <div className="result-heading"><span className="success-icon"><Icon name="check" size={28} /></span><span className="eyebrow">Tudo pronto</span><h1>Sua tabela foi gerada!</h1><p>Revise os dados abaixo antes de usar na embalagem.</p></div>
             <div className="result-layout">
@@ -583,12 +617,14 @@ export default function App() {
                   <caption><strong>INFORMAÇÃO NUTRICIONAL</strong><span>Porções por embalagem: cerca de {Math.max(1, Math.floor(Number(yieldAmount) / Number(portion)))}<br />Porção de {portion} g</span></caption>
                   <thead><tr><th scope="col">Nutriente</th><th scope="col">Quantidade por porção</th><th scope="col">%VD*</th></tr></thead>
                   <tbody>
-                    {[["Valor energético", `${Math.round(Number(portion) * 2.8)} kcal`, "8%"], ["Carboidratos", `${(Number(portion) * .45).toFixed(1)} g`, "9%"], ["Proteínas", `${(Number(portion) * .08).toFixed(1)} g`, "11%"], ["Gorduras totais", `${(Number(portion) * .09).toFixed(1)} g`, "14%"], ["Fibra alimentar", `${(Number(portion) * .04).toFixed(1)} g`, "10%"], ["Sódio", `${Math.round(Number(portion) * 2.1)} mg`, "6%"]].map((row) => <tr key={row[0]}><th scope="row">{row[0]}</th><td>{row[1]}</td><td>{row[2]}</td></tr>)}
+                    {LINHAS_NUTRICIONAIS.map(([rotulo, chave, unidade]) => (
+                      <tr key={chave}><th scope="row">{rotulo}</th><td>{formatar(resultado.por_porcao[chave])} {unidade}</td><td>{resultado.vd_por_porcao[chave]}%</td></tr>
+                    ))}
                   </tbody>
                 </table>
                 <small>*Percentual de valores diários fornecidos pela porção.</small>
               </div>
-              <div className="result-details"><h2>{name}</h2><div><span>Ingredientes</span><p>{validIngredients.map((item) => item.name).join(", ")}.</p></div><div><span>Alérgenos</span><p>{allergens.length ? `ALÉRGICOS: CONTÉM ${allergens.join(", ").toUpperCase()}.` : "Nenhum alérgeno comum identificado."}</p></div><div className="legal-note"><Icon name="help" /><p>Os valores são uma estimativa para prototipação. Consulte um nutricionista antes do uso comercial.</p></div><button className="primary print-button" onClick={printNutritionLabel}><Icon name="print" /> Imprimir tabela</button><button className="secondary full-button" onClick={startRecipe}>Criar outra receita</button></div>
+              <div className="result-details"><h2>{name}</h2><div><span>Ingredientes</span><p>{validIngredients.map((item) => item.name).join(", ")}.</p></div><div><span>Alérgenos</span><p>{resultado.alergenicos.length ? `ALÉRGICOS: CONTÉM ${resultado.alergenicos.join(", ").toUpperCase()}.` : "Nenhum alérgeno comum identificado."}</p></div>{resultado.avisos.length > 0 && <div className="legal-note" role="alert"><Icon name="help" /><p>{resultado.avisos.join(" ")}</p></div>}<div className="legal-note"><Icon name="help" /><p>Dados: TACO 4ª ed. (NEPA/Unicamp); %VD conforme IN 75/2020 da ANVISA. Valores estimados para fins acadêmicos. Consulte um nutricionista antes do uso comercial.</p></div><button className="primary print-button" onClick={printNutritionLabel}><Icon name="print" /> Imprimir tabela</button><button className="secondary full-button" onClick={startRecipe}>Criar outra receita</button></div>
             </div>
           </section>
         )}

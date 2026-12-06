@@ -786,8 +786,8 @@ body {
 @media (min-width: 520px) {
   body { padding: 18px 0; }
   .app { min-height: calc(100dvh - 36px); border: 7px solid #102f26; border-radius: 34px; }
-  .header { width: 426px; top: 25px; border-radius: 27px 27px 0 0; }
-  .bottom-nav { width: 426px; bottom: 25px; border-radius: 0 0 27px 27px; }
+  .header { width: 426px; top: 0px; border-radius: 27px 27px 0 0; }
+  .bottom-nav { width: 426px; bottom: 0px; border-radius: 0 0 27px 27px; }
   .login-page { min-height: calc(100dvh - 36px); }
 }
 
@@ -1233,3 +1233,8 @@ select {
   body { padding: 0; background: #fff; }
   .app { width: 100%; max-width: none; border: 0; box-shadow: none; }
 }
+
+/* botões do passo a passo centralizados */
+.wizard-actions { display: flex; flex-direction: column; align-items: center; }
+.wizard .primary,
+.wizard .secondary { display: flex; width: min(100%, 360px); margin-inline: auto; }
